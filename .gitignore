@@ -93,3 +93,14 @@ yarn-error.log*
 # Python package builds
 .pytest_cache/
 *.egg-info/
+
+# ── Terminal exports ────────────────────────────────────────────────────
+# GF-Trader and later other terminals export market data into here, where an
+# importer under scripts/ reads it. The exports are data an installation
+# accumulates — deny-by-default, like /data/ above. Only the landing skeleton
+# and its READMEs are tracked, so a clone arrives knowing the convention but
+# none of anyone's data.
+/data-imports/**/incoming/*
+/data-imports/**/processed/*
+/data-imports/**/failed/*
+!/data-imports/**/.gitkeep
