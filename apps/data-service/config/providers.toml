@@ -105,6 +105,49 @@ failure_ratio = 0.5
 open_seconds = 60
 
 
+# ────────────────────────────── TongdaXin ─────────────────────────────────
+
+[providers.tongdaxin]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["ohlcv"]
+markets = ["CN"]
+# Not a vendor key. The provider reads TONGDAXIN_BASE_URL and the Cloudflare
+# Access service token (TONGDAXIN_ACCESS_CLIENT_ID / _SECRET) from Settings,
+# and drops out of routing when the URL is unset.
+api_key_setting = ""
+notes = """
+Our own StockViewer TongdaXin Data Service: a Windows machine reading the
+local 通达信 vipdoc files, published through
+a Cloudflare Tunnel and gated by Cloudflare Access (service token only).
+Leads the mainland chains because it answers from disk rather than from a
+public endpoint that has blocked this machine before. When that machine is
+off, routing falls through to the providers after it.
+
+Checked 2026-11-22 against Tencent: closes agree for stocks, indices, ETFs
+and LOFs. Some fund volumes arrive in shares or in hundreds of lots; the
+adapter rescales them to lots using each bar's turnover. No HFQ, and no
+北交所 bars in the local files — both fall through.
+"""
+
+[providers.tongdaxin.limits]
+# Our own machine, not someone else's quota. The limit protects a home line
+# and a single Windows process, not a commercial relationship.
+requests_per_minute = 120
+concurrency = 4
+min_interval_seconds = 0.0
+verified = true
+reviewed_at = "2026-11-22"
+source = "self-hosted; no third-party quota"
+
+[providers.tongdaxin.circuit_breaker]
+# Opens quickly: when the tunnel has no connector every call costs a timeout,
+# and the next provider in the chain can answer instead.
+window = 10
+failure_ratio = 0.5
+open_seconds = 120
+
+
 # ─────────────────────────────── Tiingo ───────────────────────────────────
 
 [providers.tiingo]
@@ -348,7 +391,10 @@ source = "https://docs.fiscal.ai/docs/api-reference"
 # order, so listing one here is a preference, not an assertion of coverage.
 
 [routing]
-"cn.stock"      = ["tiingo", "tencent", "eastmoney", "alphavantage"]
+# TongdaXin leads the mainland chains: our own 通达信 data, read from disk on
+# the Windows machine. Everything after it is the fallback for when that
+# machine is off or a symbol is missing from its files.
+"cn.stock"      = ["tongdaxin", "tiingo", "tencent", "eastmoney", "alphavantage"]
 "us.stock"      = ["twelvedata", "alpaca", "tiingo", "tencent", "eastmoney", "alphavantage"]
 # Australia had no path at all until EODHD; it is still the only one.
 "au.stock"      = ["eodhd"]
@@ -359,12 +405,12 @@ source = "https://docs.fiscal.ai/docs/api-reference"
 # EODHD is the only Hong Kong source with a contract behind it; the other two
 # are undocumented public endpoints.
 "hk.stock"      = ["tencent", "eastmoney", "eodhd"]
-"cn.index"      = ["tencent", "eastmoney"]
+"cn.index"      = ["tongdaxin", "tencent", "eastmoney"]
 "hk.index"      = ["tencent", "eastmoney"]
 "us.index"      = ["tencent", "eastmoney"]
 "global.index"  = ["tencent", "eastmoney"]
-"cn.etf"        = ["tencent", "eastmoney"]
-"cn.lof"        = ["tencent", "eastmoney"]
+"cn.etf"        = ["tongdaxin", "tencent", "eastmoney"]
+"cn.lof"        = ["tongdaxin", "tencent", "eastmoney"]
 # Futures remain single-sourced: Tencent's kline endpoint returns nothing for
 # contract codes, and no free alternative has been found.
 "cn.futures"    = ["eastmoney"]

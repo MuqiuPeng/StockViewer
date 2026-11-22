@@ -180,6 +180,7 @@ class ProviderRouter:
         *,
         data_source: Optional[str] = None,
         capability: str = "ohlcv",
+        provider: Optional[str] = None,
     ) -> RouteResult:
         """
         Run `call` against each candidate until one succeeds.
@@ -187,9 +188,30 @@ class ProviderRouter:
         `call` receives a provider instance and returns the usual provider
         dict. Errors that indicate a wrong request, rather than an unavailable
         provider, stop the chain immediately.
+
+        `provider` pins the request to one member of the chain, with no
+        fallback. A dataset whose owner chose a provider must not be topped
+        up from a different one behind their back: adjustment conventions and
+        volume units differ, and a mixed series looks fine until it is wrong.
         """
         attempts: List[Attempt] = []
         names = self.candidates(data_source)
+
+        if provider is not None:
+            if provider not in names:
+                return RouteResult(
+                    result={
+                        "success": False,
+                        "error": (
+                            f"Provider '{provider}' does not serve '{data_source}' here. "
+                            f"Available: {', '.join(names) or 'none'}."
+                        ),
+                        "error_code": "PROVIDER_UNAVAILABLE",
+                    },
+                    provider=None,
+                    attempts=attempts,
+                )
+            names = [provider]
 
         if not names:
             return RouteResult(

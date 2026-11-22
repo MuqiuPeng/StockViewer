@@ -73,7 +73,10 @@ def get_provider(name: Optional[str] = None) -> BaseDataProvider:
 
     if name not in _instances:
         cls = _registry[name]
-        _instances[name] = cls()
+        instance = cls()
+        # The name it is routed and stored under; provider_name is for display.
+        instance.registry_name = name
+        _instances[name] = instance
         logger.info(f"Instantiated data provider: {name}")
 
     return _instances[name]
@@ -92,6 +95,7 @@ from .eastmoney_provider import EastMoneyProvider          # noqa: E402
 from .eodhd_provider import EODHDProvider                  # noqa: E402
 from .tencent_provider import TencentProvider              # noqa: E402
 from .tiingo_provider import TiingoProvider                # noqa: E402
+from .tongdaxin_provider import TongdaxinProvider          # noqa: E402
 from .twelvedata_provider import TwelveDataProvider        # noqa: E402
 from .alphavantage_provider import AlphaVantageProvider    # noqa: E402
 
@@ -100,5 +104,6 @@ register_provider("eastmoney", EastMoneyProvider)
 register_provider("eodhd", EODHDProvider)
 register_provider("tencent", TencentProvider)
 register_provider("tiingo", TiingoProvider)
+register_provider("tongdaxin", TongdaxinProvider)
 register_provider("twelvedata", TwelveDataProvider)
 register_provider("alphavantage", AlphaVantageProvider)

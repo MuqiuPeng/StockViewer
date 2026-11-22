@@ -53,6 +53,8 @@ secrets/
 /uploads/
 /exports/
 /apps/data-service/exports/
+# The data service's persistent series store: market data, rebuilt on demand.
+/apps/data-service/var/
 
 
 # ── Build output and dependencies ───────────────────────────────────────

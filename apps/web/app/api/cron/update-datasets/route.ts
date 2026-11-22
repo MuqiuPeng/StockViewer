@@ -10,8 +10,7 @@
 import { timingSafeEqual } from 'crypto';
 import { NextResponse } from 'next/server';
 import { prisma } from '@stockviewer/db';
-import { Prisma } from '@prisma/client';
-import { fetchStockDataFromService } from '@/lib/data-service-client';
+import { syncIncremental } from '@/lib/dataset-sync';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -39,122 +38,28 @@ function cronAuthorized(request: Request): boolean {
   );
 }
 
-// Helper: format date as the compact YYYYMMDD the data service expects
-function formatDateCompact(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}${month}${day}`;
-}
-
-// Helper: add days to a date
-function addDays(date: Date, days: number): Date {
-  const result = new Date(date);
-  result.setDate(result.getDate() + days);
-  return result;
-}
-
 // Helper: delay for rate limiting
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-// Update a single stock
+// Update a single stock from the provider it is bound to. The overlap check
+// in syncIncremental turns this into a full re-import when a dividend has
+// re-adjusted the stored history, so the daily run never splices two bases.
 async function updateStock(stock: {
   id: string;
   symbol: string;
   dataSource: string;
+  provider: string | null;
+  firstDate: Date | null;
   lastDate: Date | null;
 }): Promise<{ success: boolean; newRecords: number; error?: string }> {
   try {
-    // Calculate start date (day after last date)
-    let startDate: string | undefined;
-    if (stock.lastDate) {
-      const nextDay = addDays(stock.lastDate, 1);
-      startDate = formatDateCompact(nextDay);
+    const outcome = await syncIncremental(stock);
+    if (!outcome.ok) {
+      return { success: false, newRecords: 0, error: outcome.error };
     }
-
-    // Fetch new data from Data Service
-    const result = await fetchStockDataFromService(stock.symbol, stock.dataSource, startDate);
-
-    if (!result.success) {
-      // A range with no bars is what a caught-up dataset looks like, not a
-      // failure: the window asked for starts after the last stored day.
-      // Reporting it as failed made every healthy dataset look broken the
-      // moment the daily update caught up with the market.
-      if (result.errorCode === 'NO_DATA') {
-        await prisma.stock.update({
-          where: { id: stock.id },
-          data: { lastUpdate: new Date() },
-        });
-        return { success: true, newRecords: 0 };
-      }
-      return { success: false, newRecords: 0, error: result.error };
-    }
-
-    const records = result.data || [];
-    if (records.length === 0) {
-      // No new data - update lastUpdate timestamp
-      await prisma.stock.update({
-        where: { id: stock.id },
-        data: { lastUpdate: new Date() },
-      });
-      return { success: true, newRecords: 0 };
-    }
-
-    // Insert new records
-    let newRecords = 0;
-    for (const r of records) {
-      const recordDate = new Date(r.date);
-
-      // Check if price exists
-      const exists = await prisma.stockPrice.findUnique({
-        where: { stockId_date: { stockId: stock.id, date: recordDate } },
-      });
-
-      if (!exists) {
-        await prisma.stockPrice.create({
-          data: {
-            stockId: stock.id,
-            date: recordDate,
-            open: new Prisma.Decimal(r.open || 0),
-            high: new Prisma.Decimal(r.high || 0),
-            low: new Prisma.Decimal(r.low || 0),
-            close: new Prisma.Decimal(r.close || 0),
-            volume: BigInt(Math.round(r.volume || 0)),
-            turnover: r.turnover != null ? new Prisma.Decimal(r.turnover) : null,
-            amplitude: r.amplitude != null ? new Prisma.Decimal(r.amplitude) : null,
-            changePct: r.change_pct != null ? new Prisma.Decimal(r.change_pct) : null,
-            changeAmount: r.change_amount != null ? new Prisma.Decimal(r.change_amount) : null,
-            turnoverRate: r.turnover_rate != null ? new Prisma.Decimal(r.turnover_rate) : null,
-          },
-        });
-        newRecords++;
-      }
-    }
-
-    // Update stock metadata
-    const newRowCount = await prisma.stockPrice.count({
-      where: { stockId: stock.id },
-    });
-
-    await prisma.stock.update({
-      where: { id: stock.id },
-      data: {
-        lastDate: result.lastDate ? new Date(result.lastDate) : undefined,
-        rowCount: newRowCount,
-        lastUpdate: new Date(),
-      },
-    });
-
-    // Clear indicator cache since data changed
-    if (newRecords > 0) {
-      await prisma.stockIndicator.deleteMany({
-        where: { stockId: stock.id },
-      });
-    }
-
-    return { success: true, newRecords };
+    return { success: true, newRecords: outcome.newRecords };
   } catch (error) {
     return {
       success: false,
@@ -184,6 +89,8 @@ export async function POST(request: Request) {
         id: true,
         symbol: true,
         dataSource: true,
+        provider: true,
+        firstDate: true,
         lastDate: true,
         name: true,
       },

@@ -71,6 +71,10 @@ class HistoryData(BaseModel):
     # serve it.
     range_truncated: Optional[str] = None
     adjust_ignored: Optional[str] = None
+    # The provider's first available bar, when the data service holds the
+    # series from it. A caller with a shorter stored copy can compare and
+    # re-import even when it only asked for recent bars.
+    available_from: Optional[str] = None
 
 
 # List Data Models

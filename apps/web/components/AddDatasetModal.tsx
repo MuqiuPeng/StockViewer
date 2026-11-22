@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DATA_SOURCES, getDataSourceConfig, getDataSourceCategories } from '@/lib/data-sources';
 import { logAction, logError } from '@/lib/client-logger';
 
@@ -40,6 +40,44 @@ export default function AddDatasetModal({ isOpen, onClose, onSuccess }: AddDatas
   const [symbolSearch, setSymbolSearch] = useState('');
   const [selectedSymbols, setSelectedSymbols] = useState<Set<string>>(new Set());
   const [symbolNameMap, setSymbolNameMap] = useState<Map<string, string>>(new Map()); // Map code -> name
+
+  // Data service choice: 'auto' follows the data service's routing order;
+  // anything else pins the dataset (and its later updates) to that provider.
+  const [provider, setProvider] = useState('auto');
+  const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+  const [providersError, setProvidersError] = useState<string | null>(null);
+  const [isLoadingProviders, setIsLoadingProviders] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setProvider('auto');
+    setProviders([]);
+    setProvidersError(null);
+    setIsLoadingProviders(true);
+    fetch(`/api/data-providers?dataSource=${encodeURIComponent(dataSource)}`)
+      .then(async (res) => {
+        const data = await res.json();
+        if (cancelled) return;
+        if (!res.ok) {
+          setProvidersError(data.message || 'Could not load data services');
+          return;
+        }
+        setProviders(data.providers || []);
+      })
+      .catch(() => {
+        if (!cancelled) setProvidersError('Could not load data services');
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingProviders(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, dataSource]);
+
+  const providerName = (id: string | null | undefined) =>
+    providers.find((p) => p.id === id)?.name || id || 'auto';
 
   if (!isOpen) return null;
 
@@ -187,7 +225,7 @@ export default function AddDatasetModal({ isOpen, onClose, onSuccess }: AddDatas
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ symbol: sym, dataSource, name: symbolName }),
+          body: JSON.stringify({ symbol: sym, dataSource, name: symbolName, provider }),
         });
 
         const data = await response.json();
@@ -202,9 +240,11 @@ export default function AddDatasetModal({ isOpen, onClose, onSuccess }: AddDatas
           addResults.push({
             symbol: sym,
             success: true,
-            message: 'Added successfully',
+            message: data.servedBy
+              ? `${data.message || 'Added successfully'} (via ${providerName(data.servedBy)})`
+              : data.message || 'Added successfully',
           });
-          logAction('add_dataset', 'Added dataset', { symbol: sym, dataSource });
+          logAction('add_dataset', 'Added dataset', { symbol: sym, dataSource, provider });
           // Call onSuccess for each successful addition to refresh the list
           onSuccess(data.stock?.name || sym);
         }
@@ -280,6 +320,37 @@ export default function AddDatasetModal({ isOpen, onClose, onSuccess }: AddDatas
                 {currentConfig.description}
               </p>
             )}
+          </div>
+
+          <div className="mb-4">
+            <label htmlFor="data-service" className="block text-sm font-medium mb-2 dark:text-white">
+              Data Service
+            </label>
+            <select
+              id="data-service"
+              value={provider}
+              onChange={(e) => setProvider(e.target.value)}
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-700 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              disabled={isLoading || isLoadingProviders}
+            >
+              <option value="auto">
+                {providers.length > 0
+                  ? `Auto — ${providers.map((p) => p.name).join(' → ')}`
+                  : 'Auto (routing order)'}
+              </option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+              {providersError
+                ? providersError
+                : provider === 'auto'
+                  ? 'Tries each service in order and uses the first that answers.'
+                  : `Only ${providerName(provider)} is used, now and for later updates — no fallback.`}
+            </p>
           </div>
 
           <div className="mb-4">

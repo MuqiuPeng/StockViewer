@@ -59,6 +59,7 @@ export default function StockDashboard() {
   const [isOutdated, setIsOutdated] = useState(false);
   const [lastDataDate, setLastDataDate] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<string | null>(null);
   const [definedIndicators, setDefinedIndicators] = useState<string[]>([]);
   const [indicatorGroups, setIndicatorGroups] = useState<Set<string>>(new Set());
   const [crosshairTime, setCrosshairTime] = useState<string | null>(null);
@@ -303,17 +304,43 @@ export default function StockDashboard() {
     setSelectedDataset(datasetName);
   };
 
-  const handleUpdateData = async () => {
+  // 'incremental' appends bars after the last stored day. 'full' re-imports
+  // the whole history from the dataset's data service — the only way to pick
+  // up older history the service did not have when the dataset was created,
+  // since incremental updates never look backwards.
+  const handleUpdateData = async (mode: 'incremental' | 'full' = 'incremental') => {
     if (!selectedDataset) return;
+
+    // The select holds the display name; the API wants symbol + data source.
+    const ds = datasets.find((d) => d.name === selectedDataset);
+    if (!ds) {
+      setError(`Dataset "${selectedDataset}" is not in the list; reload the page.`);
+      return;
+    }
+    if (
+      mode === 'full' &&
+      !window.confirm(
+        `Re-import the full history of ${ds.name} (${ds.code})?\n\n` +
+          'Stored prices are replaced from its data service and indicators are recomputed.'
+      )
+    ) {
+      return;
+    }
 
     setIsUpdating(true);
     setError(null);
+    setUpdateNotice(null);
 
     try {
       const response = await fetch('/api/add-dataset', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ symbol: selectedDataset }),
+        body: JSON.stringify({
+          symbol: ds.code,
+          dataSource: ds.dataSource || 'cn.stock',
+          forceUpdate: true,
+          fullRefresh: mode === 'full',
+        }),
       });
 
       const data = await response.json();
@@ -322,6 +349,10 @@ export default function StockDashboard() {
         setError(data.message || 'Failed to update stock data');
         return;
       }
+
+      setUpdateNotice(
+        data.servedBy ? `${data.message} (via ${data.servedBy})` : data.message || 'Updated'
+      );
 
       // Refresh the dataset
       await refreshDatasets();
@@ -419,6 +450,14 @@ export default function StockDashboard() {
           })()}
         </select>
         <button
+          onClick={() => handleUpdateData('full')}
+          disabled={!selectedDataset || isUpdating}
+          title="Re-import the full price history of this dataset from its data service"
+          className="px-4 py-2 bg-gray-600 text-white rounded hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-500 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {isUpdating ? 'Updating...' : 'Re-import History'}
+        </button>
+        <button
           onClick={() => setIsAddDatasetModalOpen(true)}
           className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 whitespace-nowrap"
         >
@@ -449,13 +488,19 @@ export default function StockDashboard() {
         <div className="mb-4 text-gray-600">Loading dataset...</div>
       )}
 
+      {updateNotice && (
+        <div className="mb-4 p-3 bg-green-100 border border-green-400 text-green-800 rounded text-sm">
+          {updateNotice}
+        </div>
+      )}
+
       {isOutdated && lastDataDate && (
         <div className="mb-4 p-3 bg-yellow-100 border border-yellow-400 text-yellow-800 rounded flex items-center justify-between">
           <span className="text-sm">
             ⚠️ Data is outdated. Last update: {lastDataDate}
           </span>
           <button
-            onClick={handleUpdateData}
+            onClick={() => handleUpdateData('incremental')}
             disabled={isUpdating}
             className="px-4 py-1 bg-yellow-600 text-white rounded hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
           >

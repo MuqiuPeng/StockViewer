@@ -4,13 +4,16 @@ Historical data API endpoints.
 from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Query, HTTPException
 from typing import Optional
+import logging
 import time
 
+from ...cache.series_store import get_series_store
 from ...routing import get_router
 from ...models.responses import ApiResponse, HistoryData, ErrorDetail, Meta
 from ...services.log_forwarder import forward_log
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/{data_source}", response_model=ApiResponse[HistoryData])
@@ -26,6 +29,13 @@ async def get_history(
     ),
     period: Optional[str] = Query(
         "daily", description="Data period: daily, weekly, monthly"
+    ),
+    provider: Optional[str] = Query(
+        None,
+        description=(
+            "Pin the request to one provider from GET /sources/{data_source}/providers, "
+            "with no fallback. Omit to use the routing order."
+        ),
     ),
 ):
     """
@@ -47,17 +57,39 @@ async def get_history(
     """
     start_time = time.time()
 
+    def fetch_from(p):
+        def fetch(start: Optional[str], end: Optional[str]):
+            return p.get_history(
+                data_source=data_source,
+                symbol=symbol,
+                start_date=start.replace("-", "") if start else None,
+                end_date=end.replace("-", "") if end else None,
+                adjust=adjust,
+                period=period,
+            )
+        return fetch
+
+    def call(p):
+        fetch = fetch_from(p)
+        if period not in (None, "", "daily"):
+            return fetch(start_date, end_date)
+        # Daily series go through the persistent store, so a dataset that
+        # switches provider and back costs the upstream only the new bars.
+        try:
+            store = get_series_store()
+        except Exception as exc:  # the store is an optimisation, never a gate
+            logger.warning("Series store unavailable, fetching directly: %s", exc)
+            return fetch(start_date, end_date)
+        return store.get_history(
+            getattr(p, "registry_name", type(p).__name__),
+            data_source, symbol, start_date, end_date, adjust, fetch,
+        )
+
     routed = await run_in_threadpool(
         get_router().execute,
-        lambda provider: provider.get_history(
-            data_source=data_source,
-            symbol=symbol,
-            start_date=start_date,
-            end_date=end_date,
-            adjust=adjust,
-            period=period,
-        ),
+        call,
         data_source=data_source,
+        provider=provider or None,
     )
     result = routed.result
 
@@ -96,6 +128,7 @@ async def get_history(
             # Provider-supplied caveats about what it could not honour.
             range_truncated=data.get("range_truncated"),
             adjust_ignored=data.get("adjust_ignored"),
+            available_from=data.get("available_from"),
         ),
         meta=Meta(duration_ms=duration_ms, **routed.provenance()),
     )

@@ -104,6 +104,25 @@ class Settings(BaseSettings):
     # rate-limit note that looks like empty data.
     alphavantage_daily_limit: int = 25
 
+    # StockViewer TongdaXin Data Service: A-share daily bars read from a
+    # 通达信 install on another machine, published through a Cloudflare
+    # Tunnel behind Cloudflare Access. The client id/secret are that Access
+    # application's service token, not a data vendor's key. Leaving the URL
+    # empty takes the provider out of routing.
+    tongdaxin_base_url: str = ""
+    tongdaxin_access_client_id: str = ""
+    tongdaxin_access_client_secret: str = ""
+    tongdaxin_timeout: int = 20  # seconds; a cold upstream has taken >30s once
+
+    # Persistent per-provider store of daily series (app/cache/series_store.py).
+    # Lets a dataset switch provider and back without re-pulling the whole
+    # history upstream. Within fresh_seconds of a fetch a series is served as
+    # held; after that, a request tops it up and re-checks the last two weeks.
+    series_store_path: str = str(_SERVICE_DIR / "var" / "series-store.sqlite3")
+    series_store_fresh_seconds: int = 900
+    # How often a held series asks whether its provider now has older bars.
+    series_store_head_check_seconds: int = 86400
+
     class Config:
         # Later files win, so the service-local .env can override the root one.
         env_file = (

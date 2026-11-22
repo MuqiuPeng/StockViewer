@@ -50,6 +50,9 @@ export interface HistoryData {
   last_date?: string;
   row_count: number;
   records: StockRecord[];
+  // The provider's first available bar, when the data service holds the
+  // whole series; set even when only recent bars were asked for.
+  available_from?: string | null;
 }
 
 export interface StockItem {
@@ -116,6 +119,10 @@ export interface ApiResponse<T> {
     request_id: string;
     timestamp: string;
     duration_ms?: number;
+    // Which provider answered, when routing was involved.
+    provider?: string | null;
+    fallback_used?: boolean;
+    fallback_reason?: string | null;
   };
 }
 
@@ -126,6 +133,14 @@ export interface HistoryRequest {
   endDate?: string;
   adjust?: 'qfq' | 'hfq' | 'none';
   period?: 'daily' | 'weekly' | 'monthly';
+  // Pin to one provider from getSourceProviders(), with no fallback.
+  // Omit to let the data service follow its routing order.
+  provider?: string;
+}
+
+export interface SourceProvider {
+  id: string;
+  name: string;
 }
 
 /**
@@ -227,6 +242,7 @@ export class DataServiceClient {
     if (request.endDate) params.set('end_date', request.endDate);
     if (request.adjust) params.set('adjust', request.adjust);
     if (request.period) params.set('period', request.period);
+    if (request.provider) params.set('provider', request.provider);
 
     const url = `${this.baseUrl}/api/v1/history/${request.dataSource}?${params}`;
     return this.fetchWithRetry<HistoryData>(url);
@@ -287,6 +303,17 @@ export class DataServiceClient {
   }
 
   /**
+   * Providers that can serve a data source, in the data service's routing
+   * order — the first is what an unpinned request tries first.
+   */
+  async getSourceProviders(
+    dataSource: string
+  ): Promise<ApiResponse<{ data_source: string; providers: SourceProvider[] }>> {
+    const url = `${this.baseUrl}/api/v1/sources/${encodeURIComponent(dataSource)}/providers`;
+    return this.fetchWithRetry<{ data_source: string; providers: SourceProvider[] }>(url);
+  }
+
+  /**
    * Check service health.
    */
   async getHealth(): Promise<ApiResponse<HealthData>> {
@@ -320,9 +347,13 @@ export async function fetchStockDataFromService(
   symbol: string,
   dataSource: string,
   startDate?: string,
-  endDate?: string
+  endDate?: string,
+  // Pinned provider for this dataset; null/undefined follows routing order.
+  provider?: string | null
 ): Promise<{
   success: boolean;
+  // The provider that actually answered.
+  provider?: string | null;
   data?: Array<{
     date: string;
     open: number;
@@ -339,6 +370,8 @@ export async function fetchStockDataFromService(
   firstDate?: string;
   lastDate?: string;
   stockName?: string;
+  // The provider's first available bar (see HistoryData.available_from).
+  availableFrom?: string | null;
   error?: string;
     // Passed through so a caller can tell "this range holds no bars" — normal
     // for an incremental update that has caught up — from a real failure.
@@ -352,6 +385,7 @@ export async function fetchStockDataFromService(
     startDate,
     endDate,
     adjust: 'qfq',
+    provider: provider || undefined,
   });
 
   if (!response.success || !response.data) {
@@ -364,9 +398,11 @@ export async function fetchStockDataFromService(
 
   return {
     success: true,
+    provider: response.meta?.provider ?? null,
     data: response.data.records,
     firstDate: response.data.first_date,
     lastDate: response.data.last_date,
     stockName: response.data.name,
+    availableFrom: response.data.available_from ?? null,
   };
 }

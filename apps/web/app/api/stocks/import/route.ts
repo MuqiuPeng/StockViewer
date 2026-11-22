@@ -164,8 +164,18 @@ async function processImportJob(
       },
     });
 
+    // A pooled dataset is re-imported from the provider it is bound to; a new
+    // one follows routing order and is bound to whichever provider answers.
+    const bound = await prisma.stock.findUnique({
+      where: { symbol_dataSource: { symbol, dataSource } },
+      select: { provider: true },
+    });
+
     // Fetch data from Data Service
-    const result = await fetchStockDataFromService(symbol, dataSource, startDate, endDate);
+    const result = await fetchStockDataFromService(
+      symbol, dataSource, startDate, endDate, bound?.provider ?? null
+    );
+    const boundProvider = bound?.provider ?? result.provider ?? null;
 
     if (!result.success) {
       throw new Error(result.error || 'Unknown error from Data Service');
@@ -203,12 +213,14 @@ async function processImportJob(
         symbol,
         name: finalStockName,
         dataSource,
+        provider: boundProvider,
         firstDate: result.firstDate ? new Date(result.firstDate) : null,
         lastDate: result.lastDate ? new Date(result.lastDate) : null,
         rowCount: 0,
       },
       update: {
         name: finalStockName,
+        provider: boundProvider,
         lastUpdate: new Date(),
       },
     });

@@ -135,6 +135,11 @@ model Stock {
   category   String?
   exchange   String?
 
+  // Data-service provider this dataset is pinned to (e.g. "tongdaxin").
+  // Null follows the data service's routing order. Updates reuse it, so a
+  // series is never topped up from a different provider than it was built from.
+  provider   String?
+
   firstDate  DateTime?
   lastDate   DateTime?
   lastUpdate DateTime?
