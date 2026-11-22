@@ -38,6 +38,44 @@ interface StockGroup {
   isDataSource?: boolean;
 }
 
+interface UpdateRunSummary {
+  trigger: 'schedule' | 'manual' | 'cron';
+  startedAt: string;
+  finishedAt: string;
+  total: number;
+  updated: number;
+  reimported: number;
+  skipped: number;
+  failed: number;
+  newRecords: number;
+}
+
+interface UpdateRunItem {
+  id: string;
+  symbol: string;
+  name: string;
+  ok: boolean;
+  mode?: 'full' | 'incremental' | 'up-to-date';
+  newRecords: number;
+  reason?: string;
+  error?: string;
+}
+
+interface UpdateStatus {
+  schedule: { enabled: boolean; time: string; timezone: string; next: string | null };
+  running: { trigger: string; startedAt: string; done: number; total: number } | null;
+  lastRun: UpdateRunSummary | null;
+}
+
+function describeRun(run: UpdateRunSummary): string {
+  const parts = [`${run.total} checked`];
+  if (run.updated) parts.push(`${run.updated} updated (+${run.newRecords} bars)`);
+  if (run.reimported) parts.push(`${run.reimported} re-imported`);
+  parts.push(`${run.skipped} already current`);
+  if (run.failed) parts.push(`${run.failed} failed`);
+  return parts.join(', ');
+}
+
 export default function DatasetManagement() {
   const [datasets, setDatasets] = useState<DatasetInfo[]>([]);
   const [groups, setGroups] = useState<StockGroup[]>([]);
@@ -61,10 +99,18 @@ export default function DatasetManagement() {
   const [isCsvUploadModalOpen, setIsCsvUploadModalOpen] = useState(false);
   const [deleteRequestDataset, setDeleteRequestDataset] = useState<DatasetInfo | null>(null);
   const [deleteRequestReason, setDeleteRequestReason] = useState('');
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
+  // Ids being updated by this page's own request; null when idle.
+  const [updatingIds, setUpdatingIds] = useState<Set<string> | null>(null);
+  const [updateResult, setUpdateResult] = useState<{
+    summary: string;
+    problems: string[];
+  } | null>(null);
 
   useEffect(() => {
     loadDatasets();
     loadGroups();
+    loadUpdateStatus();
   }, []);
 
   // Close settings menu when clicking outside
@@ -105,6 +151,52 @@ export default function DatasetManagement() {
       setError(err instanceof Error ? err.message : 'Failed to load datasets');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadUpdateStatus = async () => {
+    try {
+      const response = await fetch('/api/datasets/update');
+      if (response.ok) setUpdateStatus(await response.json());
+    } catch {
+      // the status line is informational; leave it out
+    }
+  };
+
+  // Update datasets from their data services now. No ids: the whole collection.
+  const runUpdate = async (targets?: DatasetInfo[]) => {
+    const updatable = (targets ?? datasets).filter((d) => d.dataSource !== 'custom_upload');
+    if (updatable.length === 0) {
+      setError('Uploaded CSV datasets have no data service to update from.');
+      return;
+    }
+    setUpdatingIds(new Set(updatable.map((d) => d.id)));
+    setUpdateResult(null);
+    setError(null);
+    try {
+      const response = await fetch('/api/datasets/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(targets ? { stockIds: updatable.map((d) => d.id) } : {}),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        setError(data.message || 'Update failed');
+        return;
+      }
+      const items: UpdateRunItem[] = data.run.items;
+      setUpdateResult({
+        summary: describeRun(data.run),
+        problems: items
+          .filter((i) => !i.ok || i.reason)
+          .map((i) => `${i.symbol} ${i.name}: ${i.ok ? `re-imported, ${i.reason}` : i.error}`),
+      });
+      await loadDatasets();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed');
+    } finally {
+      setUpdatingIds(null);
+      loadUpdateStatus();
     }
   };
 
@@ -472,6 +564,14 @@ export default function DatasetManagement() {
               {selectedDatasets.size} selected
             </span>
             <button
+              onClick={() => runUpdate(datasets.filter((d) => selectedDatasets.has(d.filename)))}
+              disabled={updatingIds !== null}
+              className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              title="Fetch the latest bars for the selected datasets now"
+            >
+              ⟳ Update Selected
+            </button>
+            <button
               onClick={handleBatchAddToGroup}
               className="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700"
             >
@@ -486,8 +586,17 @@ export default function DatasetManagement() {
           </>
         )}
 
+        <button
+          onClick={() => runUpdate()}
+          disabled={updatingIds !== null || datasets.length === 0}
+          className="ml-auto px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+          title="Fetch the latest bars for every dataset in your collection now"
+        >
+          {updatingIds !== null ? `Updating ${updatingIds.size}...` : '⟳ Update All'}
+        </button>
+
         {/* Settings Menu */}
-        <div className="relative ml-auto" ref={settingsRef}>
+        <div className="relative" ref={settingsRef}>
           <button
             onClick={() => setIsSettingsOpen(!isSettingsOpen)}
             className="p-2 rounded hover:bg-gray-200 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-gray-400"
@@ -535,6 +644,54 @@ export default function DatasetManagement() {
           )}
         </div>
       </div>
+
+      {updateStatus && (
+        <div className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          {updateStatus.schedule.enabled ? (
+            <>
+              Auto-update: weekdays {updateStatus.schedule.time} China time
+              {updateStatus.schedule.next &&
+                ` · next ${new Date(updateStatus.schedule.next).toLocaleString()}`}
+            </>
+          ) : (
+            <>Auto-update is off on this server — use Update All to fetch new bars.</>
+          )}
+          {updateStatus.running && updatingIds === null && (
+            <> · updating now ({updateStatus.running.done}/{updateStatus.running.total})</>
+          )}
+          {updateStatus.lastRun && (
+            <>
+              {' '}· last run {new Date(updateStatus.lastRun.finishedAt).toLocaleString()} (
+              {updateStatus.lastRun.trigger === 'schedule' ? 'scheduled' : updateStatus.lastRun.trigger}):{' '}
+              {describeRun(updateStatus.lastRun)}
+            </>
+          )}
+        </div>
+      )}
+
+      {updateResult && (
+        <div
+          className={`mb-4 p-3 rounded text-sm border ${
+            updateResult.problems.length
+              ? 'bg-yellow-50 border-yellow-400 text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-100'
+              : 'bg-green-50 border-green-400 text-green-800 dark:bg-green-900/30 dark:text-green-100'
+          }`}
+        >
+          <div className="flex justify-between gap-4">
+            <span>Update finished: {updateResult.summary}.</span>
+            <button onClick={() => setUpdateResult(null)} className="opacity-60 hover:opacity-100" title="Dismiss">
+              ✕
+            </button>
+          </div>
+          {updateResult.problems.length > 0 && (
+            <ul className="mt-2 list-disc pl-5 space-y-0.5">
+              {updateResult.problems.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="flex-1 overflow-y-auto">
         {loading ? (
@@ -633,6 +790,16 @@ export default function DatasetManagement() {
                           </td>
                           <td className="border border-gray-200 dark:border-gray-600 p-2">
                             <div className="flex gap-1 flex-wrap">
+                              {dataset.dataSource !== 'custom_upload' && (
+                                <button
+                                  onClick={() => runUpdate([dataset])}
+                                  disabled={updatingIds !== null}
+                                  className="px-2 py-1 bg-blue-600 text-white rounded text-xs hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                  title="Fetch the latest bars for this dataset now"
+                                >
+                                  {updatingIds?.has(dataset.id) ? 'Updating...' : 'Update'}
+                                </button>
+                              )}
                               {dataset.dataSource !== 'custom_upload' && (
                                 <button
                                   onClick={() => setTicketModalStock(dataset)}

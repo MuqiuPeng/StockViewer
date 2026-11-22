@@ -32,6 +32,11 @@ const nextConfig = {
   // compiles them with the app. That keeps HMR working across a package
   // boundary and saves a build step there is nothing to cache.
   transpilePackages: ['@stockviewer/shared', '@stockviewer/db'],
+  // instrumentation.ts starts the daily dataset update; Next 14 only calls
+  // it behind this flag.
+  experimental: {
+    instrumentationHook: true,
+  },
   webpack: (config, { isServer }) => {
     // Fix for lightweight-charts and other libraries
     if (!isServer) {
