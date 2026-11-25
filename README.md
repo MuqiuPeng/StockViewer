@@ -1,6 +1,9 @@
 # Stock Viewer
 
-A comprehensive stock analysis platform with support for multiple markets (A-shares, B-shares, Hong Kong, US indices, global indices, ETFs, futures), advanced technical indicators, backtesting, and portfolio management capabilities.
+Stock Viewer is a stock analysis platform for A-shares, B-shares, Hong Kong, US
+and global indices, ETFs and futures. It carries professional charts, custom
+technical indicators written in Python, a backtesting engine with realistic
+execution simulation, and portfolio management.
 
 ![Version](https://img.shields.io/badge/version-1.0.0-blue)
 ![Next.js](https://img.shields.io/badge/Next.js-14-black)
