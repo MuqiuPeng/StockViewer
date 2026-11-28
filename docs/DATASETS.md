@@ -460,11 +460,12 @@ Error: Failed to fetch stock data
 ```
 **Solutions:**
 1. Ensure the data service is running (`cd apps/data-service && ../../python-venv/bin/python -m app`)
-2. Check API URL in `.env.local`
+2. Check `DATA_SERVICE_URL` and `DATA_SERVICE_TOKEN` in the repository root `.env` / `.env.local` (the data service and the web app must use the same token)
 3. Verify stock symbol is valid (6-digit code)
-4. Test API endpoint manually:
+4. Test the data service directly (replace `$DATA_SERVICE_TOKEN` with the value from `.env` / `.env.local`):
    ```bash
-   curl "http://127.0.0.1:8080/api/public/stock_zh_a_hist?symbol=000001&start_date=20240101&end_date=20240201&adjust=qfq"
+   curl -H "Authorization: Bearer $DATA_SERVICE_TOKEN" \
+     "http://localhost:8000/api/v1/history/cn.stock?symbol=000001&start_date=20240101&end_date=20240201&adjust=qfq"
    ```
 
 **Stock Symbol Not Found**
@@ -588,19 +589,23 @@ Error: File is locked
 
 **Adding Custom Data Sources:**
 
-1. Update API endpoint configuration in `lib/env.ts`
-2. Modify fetch logic in `app/api/add-dataset/route.ts`
-3. Handle different response formats
-4. Test thoroughly with sample data
+The web app never calls a data provider directly. Every request goes through
+the data service at `/api/v1/history/<source>`, which routes it to a provider.
+
+1. Write a provider in `apps/data-service/app/providers/` that subclasses
+   `BaseDataProvider` (`providers/base.py`)
+2. Register it at the bottom of `apps/data-service/app/providers/registry.py`
+3. Add a `[providers.<name>]` block to `apps/data-service/config/providers.toml`
+   and put the provider into the `[routing]` chain for the sources it serves
+4. If it serves a new source, add that source to `SUPPORTED_DATA_SOURCES` in
+   `apps/web/app/api/add-dataset/route.ts` and `apps/web/app/api/stocks/import/route.ts`
+5. Test it with the `curl` command under [Troubleshooting](#troubleshooting)
 
 **Example:**
-```typescript
-// lib/env.ts
-export const DATA_SOURCES = {
-  stock_zh_a_hist: 'http://127.0.0.1:8080/api/public/stock_zh_a_hist',
-  index_zh_a_hist: 'http://127.0.0.1:8080/api/public/index_zh_a_hist',
-  // Add custom source here
-}
+```toml
+# apps/data-service/config/providers.toml
+[routing]
+"cn.stock" = ["tiingo", "tencent", "eastmoney", "alphavantage", "myprovider"]
 ```
 
 ### Bulk Import
