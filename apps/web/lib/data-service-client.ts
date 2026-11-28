@@ -143,6 +143,180 @@ export interface SourceProvider {
   name: string;
 }
 
+// ---------------------------------------------------------------------------
+// Exchange rates (apps/data-service/app/fx)
+// ---------------------------------------------------------------------------
+
+export interface FxWindowStats {
+  days: number;
+  partial: boolean;
+  percentile: number;
+  min: number;
+  min_date: string;
+  max: number;
+  max_date: string;
+  mean: number;
+  p20: number;
+  p80: number;
+}
+
+export interface FxStats {
+  empty: boolean;
+  first_date?: string;
+  last_date?: string;
+  count?: number;
+  last?: number;
+  changes?: Record<string, number>;
+  windows?: Record<'1y' | '3y' | '5y' | 'all', FxWindowStats>;
+  ma?: Record<'20' | '60' | '250', number | null>;
+  trend?: 'up' | 'down' | 'mixed' | 'unknown';
+  vol?: { '60d': number | null; '1y': number | null };
+  horizon?: { days: number; p10: number; p50: number; p90: number } | null;
+}
+
+export interface FxBankBoard {
+  bank: string;
+  currency: string;
+  quoted_at: string;
+  fetched_at: string;
+  spot_buy: number | null;
+  cash_buy: number | null;
+  spot_sell: number | null;
+  cash_sell: number | null;
+  middle: number | null;
+  spread_pct: number | null;
+  sell_vs_fixing_pct: number | null;
+  buy_vs_fixing_pct: number | null;
+}
+
+export interface FxAlertItem {
+  date: string;
+  kind: string;
+  message: string;
+  value: number | null;
+  created_at?: string;
+}
+
+export interface FxSummary {
+  pair: string;
+  base: string;
+  quote: string;
+  base_name: string;
+  source: string;
+  stats: FxStats;
+  bank: FxBankBoard | null;
+  alerts: FxAlertItem[];
+  thresholds: { low_pct: number; high_pct: number };
+  series?: { dates: string[]; rates: number[] };
+}
+
+export interface FxDriverSnapshot {
+  series: string;
+  name: string;
+  unit: string;
+  empty: boolean;
+  date?: string;
+  value?: number;
+  /** 'pp' for rates (percentage points), 'pct' for prices. */
+  change_kind?: 'pp' | 'pct';
+  change_1w?: number | null;
+  change_1m?: number | null;
+  change_3m?: number | null;
+  pct_1y?: number | null;
+  aud_effect?: string;
+  recent?: [string, number][];
+}
+
+export interface FxEventItem {
+  source: string;
+  country: string;
+  title: string;
+  at: string;
+  impact: string;
+  forecast: string | null;
+  previous: string | null;
+}
+
+export interface FxHeadlineItem {
+  source: string;
+  url: string;
+  title: string;
+  published_at: string;
+  summary: string | null;
+}
+
+export interface FxReportItem {
+  week_start: string;
+  title: string;
+  body: string | null;
+  author: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FxOscillation {
+  regime: {
+    label: 'trend_up' | 'trend_down' | 'range' | 'transition' | 'unknown';
+    er60?: number;
+    er60_rank?: number;
+    vr_1y?: number | null;
+    bandwidth?: number | null;
+    bandwidth_rank?: number | null;
+  };
+  position: {
+    label: 'oversold' | 'overbought' | 'neutral';
+    votes: number;
+    rsi14: number | null;
+    pct_b: number | null;
+    bb_lower: number | null;
+    bb_upper: number | null;
+    z60: number | null;
+    range_pos_1y: number | null;
+  };
+  break_risk: {
+    label: 'low' | 'elevated';
+    triggered: number;
+    checks: { name: string; rule: string; value: string; triggered: boolean }[];
+  };
+  pboc: {
+    label: 'resisting_strength' | 'resisting_weakness' | 'neutral' | 'unknown';
+    date?: string;
+    bias_20d?: number;
+    bias_1d?: number;
+    rank?: number;
+    since?: string;
+  };
+  range?: { low: number; high: number; position: number | null };
+  reading: string;
+  reliability: Record<'position' | 'regime' | 'break_risk' | 'pboc', string>;
+}
+
+export interface FxContext {
+  pair: string;
+  generated_at: string;
+  oscillation: FxOscillation | null;
+  drivers: FxDriverSnapshot[];
+  events: {
+    past_7d: FxEventItem[];
+    next_21d: FxEventItem[];
+    /** The next RBA decision however far ahead; null when none is scheduled. */
+    next_rba: Pick<FxEventItem, 'source' | 'country' | 'title' | 'at' | 'impact'> | null;
+  };
+  headlines: FxHeadlineItem[];
+  reports: FxReportItem[];
+  findings: Record<string, string>;
+}
+
+export interface FxRefreshResult {
+  pair: string;
+  first_run: boolean;
+  inserted: number;
+  last_date: string | null;
+  last_rate: number | null;
+  new_alerts: FxAlertItem[];
+  errors: string[];
+}
+
 /**
  * Data Service Client
  *
@@ -159,8 +333,9 @@ export class DataServiceClient {
     retries?: number;
   }) {
     this.baseUrl = config?.baseUrl || DATA_SERVICE_URL;
-    this.timeout = config?.timeout || DATA_SERVICE_TIMEOUT;
-    this.retries = config?.retries || DATA_SERVICE_RETRIES;
+    this.timeout = config?.timeout ?? DATA_SERVICE_TIMEOUT;
+    // `??`, not `||`: retries: 0 is a real choice, not a missing value.
+    this.retries = config?.retries ?? DATA_SERVICE_RETRIES;
   }
 
   /**
@@ -331,6 +506,33 @@ export class DataServiceClient {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Exchange-rate series, statistics, bank board and alerts for one pair.
+   */
+  async getFxSummary(pair: string): Promise<ApiResponse<FxSummary>> {
+    const url = `${this.baseUrl}/api/v1/fx/summary?${new URLSearchParams({ pair })}`;
+    return this.fetchWithRetry<FxSummary>(url);
+  }
+
+  /**
+   * Drivers, calendar, official releases and weekly briefs for one pair.
+   */
+  async getFxContext(pair: string): Promise<ApiResponse<FxContext>> {
+    const url = `${this.baseUrl}/api/v1/fx/context?${new URLSearchParams({ pair })}`;
+    return this.fetchWithRetry<FxContext>(url);
+  }
+
+  /**
+   * Fetch missing fixings and the current bank board, then evaluate alerts.
+   * Not retried: a refresh spends the upstream budget, and a timeout here
+   * usually means a backfill still running on the service side.
+   */
+  async refreshFx(pair: string): Promise<ApiResponse<FxRefreshResult>> {
+    const url = `${this.baseUrl}/api/v1/fx/refresh?${new URLSearchParams({ pair })}`;
+    const once = new DataServiceClient({ baseUrl: this.baseUrl, timeout: 180000, retries: 0 });
+    return once.fetchWithRetry<FxRefreshResult>(url, { method: 'POST' });
   }
 }
 

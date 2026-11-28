@@ -384,6 +384,194 @@ reviewed_at = "2026-08-23"
 source = "https://docs.fiscal.ai/docs/api-reference"
 
 
+# ──────────────────────────── CFETS (FX fixing) ───────────────────────────
+#
+# Not an OHLCV provider and not in the routing table: app/fx calls it
+# directly, through the same limiter and breaker. Listed here so its budget,
+# licence posture and on/off switch live with everyone else's.
+
+[providers.cfets]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["CN"]
+api_key_setting = ""          # public endpoint, no key
+notes = """
+China Foreign Exchange Trade System central parity (人民币中间价), published
+09:15 Beijing time on onshore business days. The official fixing onshore
+banks price around, which is why signals are computed on it.
+
+Verified 2026-11-12: AUD/CNY history reaches 2013; pageSize above 50 returns
+an HTML 403 page instead of JSON, so a year of history is about five requests.
+A full backfill is roughly sixty requests once; the daily increment is one.
+"""
+
+[providers.cfets.limits]
+requests_per_minute = 20
+requests_per_hour = 200
+concurrency = 1
+min_interval_seconds = 1.0
+verified = false
+reviewed_at = ""
+source = "no official rate-limit documentation exists"
+
+[providers.cfets.circuit_breaker]
+window = 10
+failure_ratio = 0.5
+open_seconds = 300
+
+
+# ─────────────────────────── Bank of China board ──────────────────────────
+
+[providers.boc]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["CN"]
+api_key_setting = ""          # public page, no key
+notes = """
+Bank of China's published FX board (外汇牌价): 现汇/现钞 buy and sell prices
+per 100 units, re-published many times a day. Scraped from HTML — one page
+carries every currency — so one request per refresh.
+"""
+
+[providers.boc.limits]
+requests_per_minute = 4
+requests_per_hour = 60
+concurrency = 1
+min_interval_seconds = 2.0
+verified = false
+reviewed_at = ""
+source = "no official rate-limit documentation exists"
+
+[providers.boc.circuit_breaker]
+window = 10
+failure_ratio = 0.5
+open_seconds = 300
+
+
+# ───────────────────────── FX context sources ─────────────────────────────
+#
+# What drives AUD/CNY, scheduled events, and central-bank releases. All
+# public and keyless, used by app/fx (drivers.py, events.py) and polled once a
+# day, mostly one request each. Verified reachable 2026-11-12. FRED was tried
+# for the US side and refuses this machine after the TLS handshake, so the
+# primary publishers are used instead.
+
+[providers.ecb]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["GLOBAL"]
+api_key_setting = ""
+notes = "ECB reference rates via api.frankfurter.app: AUD/USD, any date range in one request."
+
+[providers.ecb.limits]
+requests_per_minute = 10
+concurrency = 1
+min_interval_seconds = 1.0
+source = "https://www.frankfurter.app/docs/ (no stated limit)"
+
+[providers.rba]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["AU"]
+api_key_setting = ""
+notes = """
+Reserve Bank of Australia: statistical tables F1 (cash rate) and F2
+(government bond yields) as CSV, the board meeting schedule page, and RSS
+feeds. About six requests a day.
+"""
+
+[providers.rba.limits]
+requests_per_minute = 10
+concurrency = 1
+min_interval_seconds = 1.0
+source = "no stated limit"
+
+[providers.ustreasury]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["US"]
+api_key_setting = ""
+notes = "US Treasury daily par yield curve, one CSV per calendar year; the 2-year column is used."
+
+[providers.ustreasury.limits]
+# The first backfill is one request per year since 2014 — thirteen in a row.
+requests_per_minute = 20
+concurrency = 1
+min_interval_seconds = 1.0
+source = "no stated limit"
+
+[providers.cboe]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["US"]
+api_key_setting = ""
+notes = "CBOE VIX daily history, one CSV with the full record."
+
+[providers.cboe.limits]
+requests_per_minute = 4
+concurrency = 1
+min_interval_seconds = 1.0
+source = "no stated limit"
+
+[providers.sina]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["CN"]
+api_key_setting = ""
+notes = """
+Sina futures daily kline, used only for DCE iron ore main continuous (I0),
+full history since 2013 in one JSONP response. Undocumented, like EastMoney.
+Used because the EastMoney futures path returns no data for any contract,
+including the documented RB0 example (seen 2026-11-12).
+"""
+
+[providers.sina.limits]
+requests_per_minute = 4
+concurrency = 1
+min_interval_seconds = 2.0
+source = "no official rate-limit documentation exists"
+
+[providers.faireconomy]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["GLOBAL"]
+api_key_setting = ""
+notes = """
+Forex Factory's weekly economic calendar JSON (nfs.faireconomy.media): this
+week's releases with impact rating, forecast and previous. Next week's file
+404s until late in the week, so it is polled daily and accumulated.
+"""
+
+[providers.faireconomy.limits]
+requests_per_minute = 2
+requests_per_hour = 10
+concurrency = 1
+min_interval_seconds = 2.0
+source = "no stated limit; the feed asks consumers not to poll aggressively"
+
+[providers.fed]
+enabled = true
+allowed_usage = ["internal_research"]
+capabilities = ["fx"]
+markets = ["US"]
+api_key_setting = ""
+notes = "Federal Reserve monetary policy press releases RSS."
+
+[providers.fed.limits]
+requests_per_minute = 4
+concurrency = 1
+min_interval_seconds = 1.0
+source = "no stated limit"
+
+
 # ──────────────────────────────  Routing  ─────────────────────────────────
 #
 # Ordered candidate chains per canonical data source. First entry preferred.

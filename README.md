@@ -213,6 +213,7 @@ Comprehensive documentation is organized by topic:
 - **[Backtesting](docs/BACKTESTING.md)** - Strategies, metrics, execution modes, slippage
 - **[Charts & Visualization](docs/CHARTS.md)** - Triple chart layout, TradingView integration
 - **[Datasets & Groups](docs/DATASETS.md)** - Data management, groups, auto-updates
+- **[Exchange Rates](docs/FX.md)** - AUD/CNY fixing, bank board, conversion plan, daily alerts
 - **[API Reference](docs/API.md)** - Complete API endpoint documentation
 - **[Architecture](docs/ARCHITECTURE.md)** - Technical details, Python integration, data flow
 
