@@ -41,7 +41,7 @@ aktools_log.log*
 .gitignore
 
 # Docker
-docker
+# docker - This rule would ignore the docker directory itself, causing entrypoint.sh to be missing
 Dockerfile*
 docker-compose*.yml
 

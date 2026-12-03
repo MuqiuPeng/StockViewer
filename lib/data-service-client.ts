@@ -18,11 +18,11 @@ export interface StockRecord {
   low: number;
   close: number;
   volume: number;
-  turnover?: number;
-  amplitude?: number;
-  change_pct?: number;
-  change_amount?: number;
-  turnover_rate?: number;
+  turnover?: number | null;
+  amplitude?: number | null;
+  change_pct?: number | null;
+  change_amount?: number | null;
+  turnover_rate?: number | null;
 }
 
 export interface HistoryData {
@@ -138,6 +138,29 @@ export class DataServiceClient {
     url: string,
     options: RequestInit = {}
   ): Promise<ApiResponse<T>> {
+    const clientId = process.env.DATA_SERVICE_CF_ACCESS_CLIENT_ID?.trim();
+    const clientSecret = process.env.DATA_SERVICE_CF_ACCESS_CLIENT_SECRET?.trim();
+    const credentialsConfigured = Boolean(clientId || clientSecret);
+    const headers = new Headers(options.headers);
+
+    if (credentialsConfigured) {
+      const destination = new URL(url);
+      const configuredDestination = new URL(DATA_SERVICE_URL);
+      if (!clientId || !clientSecret || destination.protocol !== 'https:' ||
+          destination.origin !== configuredDestination.origin) {
+        return {
+          success: false,
+          error: {
+            code: 'DATA_SERVICE_CONFIG_ERROR',
+            message: 'Cloudflare Access requires both credentials and the configured HTTPS data service origin.',
+          },
+          meta: { request_id: '', timestamp: new Date().toISOString() },
+        };
+      }
+      headers.set('CF-Access-Client-Id', clientId);
+      headers.set('CF-Access-Client-Secret', clientSecret);
+    }
+
     let lastError: Error | null = null;
 
     for (let attempt = 0; attempt <= this.retries; attempt++) {
@@ -147,6 +170,8 @@ export class DataServiceClient {
 
         const response = await fetch(url, {
           ...options,
+          headers,
+          redirect: credentialsConfigured ? 'manual' : options.redirect,
           signal: controller.signal,
         });
 
@@ -334,7 +359,15 @@ export async function fetchStockDataFromService(
 
   return {
     success: true,
-    data: response.data.records,
+    data: response.data.records.map(record => ({
+      ...record,
+      // Optional metrics may be null in JSON. Keep them absent for importers.
+      turnover: record.turnover ?? undefined,
+      amplitude: record.amplitude ?? undefined,
+      change_pct: record.change_pct ?? undefined,
+      change_amount: record.change_amount ?? undefined,
+      turnover_rate: record.turnover_rate ?? undefined,
+    })),
     firstDate: response.data.first_date,
     lastDate: response.data.last_date,
     stockName: response.data.name,

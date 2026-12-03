@@ -52,6 +52,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# Create non-root user for security
+RUN addgroup --system --gid 1001 nodejs
+RUN adduser --system --uid 1001 nextjs
+
 # Create Python venv and install dependencies
 RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
@@ -78,16 +82,10 @@ COPY --from=builder /app/prisma ./prisma
 # Copy Python executors
 COPY --from=builder /app/data/python ./data/python
 
-# Create data directories
+# Create data directories with proper permissions
 RUN mkdir -p data/csv data/indicators data/strategies data/groups \
     data/backtest-history data/datasets data/view-settings
-
-# Copy supervisor config and entrypoint
-COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
-COPY docker/entrypoint.sh /app/entrypoint.sh
-COPY docker/update-datasets.sh /app/update-datasets.sh
-COPY docker/start-nextjs.sh /app/start-nextjs.sh
-RUN chmod +x /app/entrypoint.sh /app/update-datasets.sh /app/start-nextjs.sh
+RUN chown -R nextjs:nodejs /app/data
 
 # Environment variables
 ENV PORT=3000
@@ -95,11 +93,14 @@ ENV HOSTNAME="0.0.0.0"
 ENV NEXT_PUBLIC_AKTOOLS_API_URL=http://127.0.0.1:8080
 ENV PYTHON_EXECUTABLE=/opt/venv/bin/python
 
+# Switch to non-root user
+USER nextjs
+
 EXPOSE 3000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD curl -f http://localhost:3000/ || exit 1
 
-# Run entrypoint (handles migrations + starts supervisor)
-CMD ["/app/entrypoint.sh"]
+# Run the application directly (more reliable than entrypoint script)
+CMD ["node", "server.js"]
