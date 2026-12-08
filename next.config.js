@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  experimental: { instrumentationHook: true, serverComponentsExternalPackages: ['pg'] },
   webpack: (config, { isServer }) => {
     // Fix for lightweight-charts and other libraries
     if (!isServer) {

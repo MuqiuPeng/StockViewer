@@ -457,3 +457,9 @@ MIT License - See LICENSE file for details
 - [FastAPI](https://fastapi.tiangolo.com/)
 - [AKShare](https://github.com/akfamily/akshare) - Chinese stock data API
 - [pandas](https://pandas.pydata.org/)
+
+## 数据集自动同步
+
+配置 `DATABASE_URL` 和 `DATA_SERVICE_URL` 后，自管 Next.js 服务在启动时后台同步一次，随后按北京时间 18:00、19:00、20:00 检查 A 股和境内指数。已持有最新数据时跳过写入。前复权会刷新源覆盖范围内的历史价格，超出上游覆盖范围的旧记录会保留。可用 `DATASET_SYNC_ENABLED=0` 停用进程内调度。
+
+同步结果写到应用日志，前缀为 `[dataset-sync]`。外部调度可用 `POST /api/cron/update-datasets`，需要配置并发送 `CRON_SECRET`。Vercel Cron 的 GET 请求也需要该凭据。
