@@ -335,8 +335,8 @@ export default function StockViewer() {
             return Math.min(maxIndex, prev + 1);
           });
           break;
-        case 'ArrowUp':
-          console.log('ArrowUp pressed');
+        case 'PageUp':
+          console.log('PageUp pressed');
           e.preventDefault();
           // Previous dataset in group
           setSelectedDataset(prevDataset => {
@@ -349,8 +349,8 @@ export default function StockViewer() {
             return prevDataset;
           });
           break;
-        case 'ArrowDown':
-          console.log('ArrowDown pressed');
+        case 'PageDown':
+          console.log('PageDown pressed');
           e.preventDefault();
           // Next dataset in group
           setSelectedDataset(prevDataset => {
@@ -363,13 +363,12 @@ export default function StockViewer() {
             return prevDataset;
           });
           break;
-        case '=':
-        case '+':
+        case 'ArrowUp':
           console.log('Zoom in pressed');
           e.preventDefault();
           setKeyboardZoomTrigger(prev => prev + 1);
           break;
-        case '-':
+        case 'ArrowDown':
           console.log('Zoom out pressed');
           e.preventDefault();
           setKeyboardZoomTrigger(prev => prev - 1);
@@ -1273,8 +1272,9 @@ export default function StockViewer() {
                   <div className="space-y-0.5 text-gray-300">
                     <div><span className="text-white">`</span> Toggle on/off</div>
                     <div><span className="text-white">←→</span> Move candle</div>
-                    <div><span className="text-white">↑↓</span> Switch dataset</div>
-                    <div><span className="text-white">-/=</span> Zoom out/in</div>
+                    <div><span className="text-white">Page Up / Page Down</span> Switch dataset</div>
+                    <div><span className="text-white">↑ / ↓</span> Zoom in / out</div>
+                    <div><span className="text-white">Home / End</span> First / last visible candle</div>
                   </div>
                 </div>
               </div>

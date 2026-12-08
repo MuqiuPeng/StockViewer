@@ -1308,6 +1308,32 @@ export default function ChartPanel({
     }, 50);
   }, [keyboardNavMode, candles, onSelectedCandleIndexChange, onCrosshairMove]);
 
+  // Jump the crosshair to a visible candle without moving the time scale.
+  useEffect(() => {
+    if (!keyboardNavMode || !onSelectedCandleIndexChange) return;
+
+    const handleVisibleEdgeKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Home' && event.key !== 'End') return;
+      if (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+      const range = candlestickChartRef.current?.timeScale().getVisibleLogicalRange();
+      if (!range || candles.length === 0) return;
+
+      const first = Math.max(0, Math.ceil(range.from));
+      const last = Math.min(candles.length - 1, Math.floor(range.to));
+      if (first > last) return;
+
+      event.preventDefault();
+      onArrowKeyNavHandled?.();
+      onSelectedCandleIndexChange(event.key === 'Home' ? first : last);
+    };
+
+    window.addEventListener('keydown', handleVisibleEdgeKey);
+    return () => window.removeEventListener('keydown', handleVisibleEdgeKey);
+  }, [keyboardNavMode, candles.length, onSelectedCandleIndexChange, onArrowKeyNavHandled]);
+
   // Handle selected candle index changes (arrow key navigation)
   // Keep the selected candle always at the center of the chart
   useEffect(() => {
@@ -1377,7 +1403,7 @@ export default function ChartPanel({
     }
   }, [selectedCandleIndex, keyboardNavMode, candles, onCrosshairMove, isArrowKeyNav, onArrowKeyNavHandled]);
 
-  // Handle keyboard zoom (- to zoom out, = to zoom in)
+  // Handle horizontal zoom (Arrow Up to zoom in, Arrow Down to zoom out)
   useEffect(() => {
     if (!keyboardNavMode || keyboardZoomTrigger === prevZoomTriggerRef.current) return;
 
